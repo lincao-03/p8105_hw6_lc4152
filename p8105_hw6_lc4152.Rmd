@@ -209,3 +209,49 @@ The bootstrap distribution of the tmin-to-prcp coefficient ratio was more clearl
 Its 95% bootstrap percentile interval was
 [`r sprintf("%.4f", bootstrap_ci$lower_ci[bootstrap_ci$statistic == "Coefficient ratio (tmin / prcp)"])`,
 `r sprintf("%.4f", bootstrap_ci$upper_ci[bootstrap_ci$statistic == "Coefficient ratio (tmin / prcp)"])`].
+
+## Problem 3
+```{r}
+birthweight_raw =
+  read_csv("data/birthweight.csv", show_col_types = FALSE) |>
+  mutate(
+    babysex = factor(
+      babysex, levels = c(1, 2),
+      labels = c("Male", "Female")
+    ),
+    malform = factor(
+      malform, levels = c(0, 1),
+      labels = c("Absent", "Present")
+    ),
+    mrace = factor(
+      mrace, levels = c(1, 2, 3, 4, 8),
+      labels = c("White", "Black", "Asian", "Puerto Rican", "Other")
+    ),
+    frace = factor(
+      frace, levels = c(1, 2, 3, 4, 8, 9),
+      labels = c("White", "Black", "Asian", "Puerto Rican", "Other", "Unknown")
+    )
+  )
+
+missing_counts =
+  birthweight_raw |>
+  summarize(across(everything(), \(x) sum(is.na(x)))) |>
+  pivot_longer(
+    everything(),
+    names_to = "variable",
+    values_to = "n_missing"
+  )
+
+knitr::kable(missing_counts)
+
+birthweight =
+  birthweight_raw |>
+  select(bwt, bhead, blength, gaweeks, babysex, smoken) |>
+  drop_na()
+
+n_excluded = nrow(birthweight_raw) - nrow(birthweight)
+```
+The analysis included `r nrow(birthweight)` observations. A total of
+`r n_excluded` observations were excluded because of missing values in
+variables used by the three models.
+
