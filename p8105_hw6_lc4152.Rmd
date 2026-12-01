@@ -1,5 +1,107 @@
 ---
 title: "p8105_hw6_lc4152"
-output: html_document
+output: github_document
 ---
+```{r}
+library(tidyverse)
+
+homicides =
+  read_csv(
+    "data/homicide-data.csv",
+    na = c("", "NA", "Unknown"),
+    show_col_types = FALSE
+  ) |>
+  mutate(
+    city_state = str_c(city, state, sep = ", "),
+    solved = as.integer(disposition == "Closed by arrest")
+  ) |>
+  filter(
+    !city_state %in% c("Dallas, TX", "Phoenix, AZ", "Kansas City, MO", "Tulsa, AL"),
+    victim_race %in% c("White", "Black"),
+    victim_sex %in% c("Female", "Male")
+  ) |>
+  mutate(
+    victim_age = as.numeric(victim_age),
+    victim_sex = factor(victim_sex, levels = c("Female", "Male")),
+    victim_race = factor(victim_race, levels = c("White", "Black"))
+  ) |>
+  drop_na(victim_age, solved) |>
+  select(city_state, solved, victim_age, victim_sex, victim_race)
+```
+
+```{r}
+## for baltimore
+baltimore_data =
+  homicides |>
+  filter(city_state == "Baltimore, MD")
+
+baltimore_fit =
+  glm(
+    solved ~ victim_age + victim_sex + victim_race,
+    data = baltimore_data,
+    family = binomial()
+  )
+
+baltimore_or =
+  baltimore_fit |>
+  broom::tidy(conf.int = TRUE, exponentiate = TRUE) |>
+  filter(term == "victim_sexMale") |>
+  select(term, estimate, conf.low, conf.high)
+
+knitr::kable(baltimore_or, digits = 3)
+```
+
+```{r}
+## for all city_sate
+city_or =
+  homicides |>
+  nest(.by = city_state) |>
+  mutate(
+    fit = map(
+      data,
+      \(city_data) glm(
+        solved ~ victim_age + victim_sex + victim_race,
+        data = city_data,
+        family = binomial()
+      )
+    ),
+    results = map(
+      fit,
+      \(city_fit) broom::tidy(
+        city_fit,
+        conf.int = TRUE,
+        exponentiate = TRUE
+      )
+    )
+  ) |>
+  select(city_state, results) |>
+  unnest(results) |>
+  filter(term == "victim_sexMale") |>
+  select(city_state, estimate, conf.low, conf.high)
+```
+
+
+```{r, fig.width=8, fig.height=11}
+## plot
+city_or |>
+  mutate(city_state = fct_reorder(city_state, estimate, .desc = TRUE)) |>
+  ggplot(aes(x = estimate, y = city_state)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "grey55") +
+  geom_errorbar(
+    aes(xmin = conf.low, xmax = conf.high),
+    orientation = "y",
+    width = 0.2,
+    color = "#28658A"
+  ) +
+  geom_point(color = "#28658A", size = 1.8) +
+  scale_x_log10(breaks = c(0.1, 0.25, 0.5, 1, 2, 4)) +
+  labs(
+    title = "Odds of homicide closure by arrest across cities",
+    x = "Adjusted odds ratio for male vs. female victims (95% CI)",
+    y = NULL
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid.major.y = element_blank())
+```
+Adjusted odds ratios were below 1 in 41 of the 47 cities, indicating that homicides with male victims generally had lower estimated odds of closure by arrest after adjustment for victim age and race. Several confidence intervals included 1, and their widths varied across cities. New York had the lowest estimated odds ratio, while Albuquerque had the highest estimate and a wide confidence interval that included 1.
 
