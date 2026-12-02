@@ -255,3 +255,100 @@ The analysis included `r nrow(birthweight)` observations. A total of
 `r n_excluded` observations were excluded because of missing values in
 variables used by the three models.
 
+```{r}
+## regression model
+proposed_formula = bwt ~ bhead + blength + gaweeks + babysex + smoken
+
+proposed_fit =
+  lm(proposed_formula, data = birthweight)
+
+birthweight |>
+  modelr::add_predictions(proposed_fit) |>
+  modelr::add_residuals(proposed_fit) |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey45") +
+  geom_point(alpha = 0.25, size = 1, color = "#28658A") +
+  labs(
+    title = "Residuals versus fitted values for the proposed model",
+    x = "Fitted birthweight (g)",
+    y = "Residual (g)"
+  ) +
+  theme_minimal(base_size = 12)
+```
+I specified a main-effects linear regression model with head circumference, birth length, gestational age, infant sex, and maternal smoking during pregnancy as predictors. Head circumference and length capture infant size at birth, while gestational age captures the time available for fetal growth. I included infant sex and maternal smoking as additional predictors that may be associated with birthweight.
+```{r}
+## compare three models
+set.seed(8105)
+
+cv_results =
+  birthweight |>
+  modelr::crossv_mc(n = 100, test = 0.20) |>
+  mutate(
+    train = purrr::map(train, as_tibble),
+    test = purrr::map(test, as_tibble),
+    proposed_model = purrr::map(
+      train, \(train_data) lm(proposed_formula, data = train_data)
+    ),
+    length_age_model = purrr::map(
+      train, \(train_data) lm(bwt ~ blength + gaweeks, data = train_data)
+    ),
+    interaction_model = purrr::map(
+      train, \(train_data) lm(bwt ~ bhead * blength * babysex, data = train_data)
+    ),
+    rmse_proposed = purrr::map2_dbl(proposed_model, test, modelr::rmse),
+    rmse_length_age = purrr::map2_dbl(length_age_model, test, modelr::rmse),
+    rmse_interaction = purrr::map2_dbl(interaction_model, test, modelr::rmse)
+  )
+```
+
+```{r}
+cv_rmse =
+  cv_results |>
+  select(starts_with("rmse_")) |>
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    values_to = "rmse"
+  ) |>
+  mutate(
+    model = recode(
+      model,
+      rmse_proposed = "Proposed model",
+      rmse_length_age = "Length + gestational age",
+      rmse_interaction = "Three-way interaction model"
+    ),
+    model = fct_reorder(model, rmse, .fun = median)
+  )
+
+cv_summary =
+  cv_rmse |>
+  group_by(model) |>
+  summarize(
+    mean_rmse = mean(rmse),
+    median_rmse = median(rmse),
+    .groups = "drop"
+  ) |>
+  arrange(mean_rmse)
+
+knitr::kable(cv_summary, digits = 1)
+
+cv_rmse |>
+  ggplot(aes(x = model, y = rmse)) +
+  geom_boxplot(fill = "#DDEAF2", width = 0.5) +
+  labs(
+    title = "Test RMSE across 100 random train-test splits",
+    x = NULL,
+    y = "Test RMSE (g)"
+  ) +
+  theme_minimal(base_size = 12)
+```
+I compared the three models using the same 100 random 80/20 train–test
+splits. The mean test RMSE was
+`r round(cv_summary$mean_rmse[cv_summary$model == "Proposed model"], 1)` g
+for the proposed model,
+`r round(cv_summary$mean_rmse[cv_summary$model == "Length + gestational age"], 1)` g
+for the length-and-gestational-age model, and
+`r round(cv_summary$mean_rmse[cv_summary$model == "Three-way interaction model"], 1)` g
+for the three-way interaction model. The lowest mean test RMSE was
+`r round(cv_summary$mean_rmse[1], 1)` g, from the
+`r tolower(as.character(cv_summary$model[1]))`.
